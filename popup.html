@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Avalon Harvester</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #18181b; /* Zinc */
+      color: #d4d4d8; /* Light zinc */
+      margin: 0;
+      padding: 20px;
+      width: 300px;
+      height: 200px;
+    }
+    input, button {
+      margin: 10px 0;
+      padding: 8px;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    input {
+      background-color: #27272a;
+      border: 1px solid #3f3f46;
+      color: #d4d4d8;
+    }
+    button {
+      background-color: #065f46; /* Emerald */
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #047857;
+    }
+    #btnStop {
+      background-color: #dc2626; /* Red for stop */
+    }
+    #btnStop:hover {
+      background-color: #b91c1c;
+    }
+    p {
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <h3>Avalon Harvester</h3>
+  <input type="text" id="keywordInput" placeholder="Enter keyword...">
+  <button id="btnStart">Start Auto-Sweep</button>
+  <button id="btnStop">Stop</button>
+  <p id="status">Status: Idle</p>
+  <script src="popup.js"></script>
+</body>
+</html>
