@@ -1,6 +1,13 @@
 // [Avalon Harvester] Background script loaded - Enterprise Edition
 console.log("[Avalon Harvester] Enterprise Background script loaded");
 
+// =========================================================================
+// KONFIGURASI SUPABASE
+// =========================================================================
+const SUPABASE_URL = "https://fzomsxxbqdhgeafhygkp.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ6b21zeHhicWRoZ2VhZmh5Z2twIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzNjc4MTAsImV4cCI6MjA5NDk0MzgxMH0.1jgnNpGYavTM2zUbWZkKbhnXqTMUovcjUEtKEaP4zvk";
+const SUPABASE_API_ENDPOINT = `${SUPABASE_URL}/rest/v1/task_queue`;
+
 // Inisialisasi Worker ID permanen untuk profil Chrome ini
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(["worker_id"], (result) => {
@@ -13,21 +20,17 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-// Test Appwrite connection
-fetch(
-  "https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents",
-  {
-    method: "GET", // Ubah ke GET untuk test agar tidak membuat data sampah
-    headers: {
-      "Content-Type": "application/json",
-      "X-Appwrite-Project": "69e184c6001f005706fd",
-      "X-Appwrite-Key":
-        "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
-    },
+// Test Supabase connection
+fetch(SUPABASE_API_ENDPOINT + "?select=*", {
+  method: "GET",
+  headers: {
+    "Content-Type": "application/json",
+    "apikey": SUPABASE_ANON_KEY,
+    "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
   },
-).then((res) =>
+}).then((res) =>
   console.log(
-    "[Avalon Harvester] Appwrite test connection:",
+    "[Avalon Harvester] Supabase test connection:",
     res.ok ? "SUCCESS" : "FAILED",
   ),
 );
@@ -101,13 +104,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (message.action === "STORE_HARVESTED_LINKS") {
     const urls = message.urls;
     const keyword = message.keyword || "unknown";
+    const batchSize = 10;
+    let savedCount = 0;
 
     // Tarik Worker ID dan Batch ID dari storage sebelum menembak
     chrome.storage.local.get(["worker_id", "batch_id"], (storageData) => {
       const workerId = storageData.worker_id || "avalon-node-fallback";
       const batchId = storageData.batch_id || "batch_unknown";
-      const batchSize = 10;
-      let savedCount = 0;
 
       const uploadBatch = async (batch) => {
         for (const urlString of batch) {
@@ -116,68 +119,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
           if (!productId) continue;
 
+          // Siapkan payload data yang strukturnya cocok 100% dengan kolom tabel PostgreSQL kita
           const requestData = {
-            documentId: productId,
-            data: {
-              product_id: productId,
-              url: urlString,
-              keyword: keyword,
-              region: "id",
-              status: "pending",
-              priority: 0,
-              retry_count: 0,
-              batch_id: batchId,
-              worker_id: workerId,
-            },
+            id: productId, // Primary Key
+            product_id: productId,
+            url: urlString,
+            keyword: keyword,
+            region: "id",
+            status: "pending",
+            priority: 0,
+            retry_count: 0,
+            batch_id: batchId,
+            worker_id: workerId,
           };
 
           try {
-            // Tunggu hingga request ini SELESAI, baru lanjut ke item berikutnya
-            const res = await fetch(
-              "https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents",
-              {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "X-Appwrite-Project": "69e184c6001f005706fd",
-                  "X-Appwrite-Key":
-                    "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
-                },
-                body: JSON.stringify(requestData),
+            // Tembak langsung ke REST API Supabase via Fetch
+            const res = await fetch(SUPABASE_API_ENDPOINT, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                apikey: SUPABASE_ANON_KEY,
+                Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                // PENTING: Header ini memerintahkan PostgreSQL untuk melakukan UPSERT jika ID duplikat ditemukan
+                Prefer: "resolution=merge-duplicates",
               },
-            );
+              body: JSON.stringify(requestData),
+            });
 
             if (!res.ok) {
-              if (res.status === 409) {
-                console.log(
-                  `[Avalon Harvester] Re-index duplikat: ${productId}`,
-                );
-                await fetch(
-                  `https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents/${productId}`,
-                  {
-                    method: "PATCH",
-                    headers: {
-                      "Content-Type": "application/json",
-                      "X-Appwrite-Project": "69e184c6001f005706fd",
-                      "X-Appwrite-Key":
-                        "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
-                    },
-                    body: JSON.stringify({
-                      data: {
-                        batch_id: batchId,
-                      },
-                    }),
-                  },
-                );
-              } else {
-                const text = await res.text();
-                console.error(
-                  `[Avalon Harvester] HTTP Error ${res.status}: ${text}`,
-                );
-              }
+              const text = await res.text();
+              console.error(
+                `[Avalon Harvester] Supabase API Error ${res.status}: ${text}`,
+              );
+            } else {
+              savedCount++;
             }
-
-            savedCount++;
 
             // JEDA MIKRO (ANTI-DDOS PROTECTION)
             // Berikan nafas bagi server selama 100ms - 300ms sebelum menembak produk selanjutnya
@@ -185,7 +162,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             await new Promise((resolve) => setTimeout(resolve, microDelay));
           } catch (e) {
             console.error(
-              "[Avalon Harvester] Gagal mengunggah:",
+              "[Avalon Harvester] Gagal mengunggah ke Supabase:",
               urlString,
               e.message,
             );
@@ -199,7 +176,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           await uploadBatch(batch);
         }
         console.log(
-          `[Avalon Harvester] Misi Selesai. Eksekusi URL: ${savedCount}`,
+          `[Avalon Harvester] Misi Selesai. Sukses simpan ke Supabase: ${savedCount} item`,
         );
         sendResponse({ status: "success", total_saved: savedCount });
       };
