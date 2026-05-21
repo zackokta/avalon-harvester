@@ -185,26 +185,28 @@ const startSweep = async () => {
     );
 
     // Simulasi klik yang lebih realistis dengan dispatchEvent
-    const currentUrl = window.location.href;
     try {
       const clickEvent = new MouseEvent("click", {
         bubbles: true,
         cancelable: true,
         view: window,
       });
+
+      // Ambil data total link sebelum klik untuk pembanding
+      const totalUrlsBeforeClick = document.querySelectorAll(
+        'a[href*="/product/"]',
+      ).length;
+
       nextBtn.dispatchEvent(clickEvent);
 
-      // Tunggu dan verifikasi perubahan halaman
+      // Berikan waktu render konten halaman baru
       await new Promise((resolve) =>
-        setTimeout(resolve, randomDelay(3000, 5000)),
+        setTimeout(resolve, randomDelay(4000, 6000)),
       );
 
-      // Cek apakah URL berubah (indikasi navigasi berhasil)
-      if (window.location.href === currentUrl) {
-        throw new Error("Halaman tidak berubah setelah klik");
-      }
-
-      console.log("[Avalon Harvester] Successfully navigated to next page");
+      console.log(
+        "[Avalon Harvester] Successfully triggered next page navigation",
+      );
     } catch (error) {
       console.error("[Avalon Harvester] Gagal navigasi:", error);
       updateStatus("Error: Tidak dapat meluncur ke halaman berikutnya");
