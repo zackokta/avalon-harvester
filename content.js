@@ -87,12 +87,39 @@ const startSweep = async () => {
     pageCount++;
     updateStatus(`Processing page ${pageCount} - Scrolling to load content...`);
 
-    // Scroll to bottom 5 times with varied behavior
-    for (let i = 0; i < 5; i++) {
-      const scrollAmount = 700 + Math.random() * 200; // 700-900px
-      const scrollBehavior = Math.random() > 0.5 ? "smooth" : "auto";
+    // 1. Acak jumlah total guliran per halaman (antara 4 sampai 7 kali gulir)
+    const totalScrolls = Math.floor(Math.random() * 4) + 4;
+    console.log(
+      `[Avalon Harvester] Memulai pengguliran dinamis sebanyak: ${totalScrolls} kali`,
+    );
+
+    for (let i = 0; i < totalScrolls; i++) {
+      // 2. Acak jarak gulir (700px - 1000px)
+      let scrollAmount = 700 + Math.random() * 300;
+
+      // 3. Taktik Siluman: Sekali-kali (probabilitas 15%), paksa manusia virtual
+      // untuk gulir balik ke ATAS sedikit (micro-backscroll 150px-250px) seolah sedang membaca ulang
+      if (Math.random() < 0.15 && i > 0) {
+        window.scrollBy({
+          top: -150 - Math.random() * 100,
+          behavior: "smooth",
+        });
+        console.log(
+          "[Avalon Harvester] Anti-Detection: Memicu micro-backscroll (membaca ulang)",
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, randomDelay(1000, 2000)),
+        );
+      }
+
+      const scrollBehavior = Math.random() > 0.4 ? "smooth" : "auto";
       window.scrollBy({ top: scrollAmount, behavior: scrollBehavior });
-      updateStatus(`Processing page ${pageCount} - Scroll ${i + 1}/5`);
+
+      updateStatus(
+        `Processing page ${pageCount} - Scroll ${i + 1}/${totalScrolls}`,
+      );
+
+      // 4. Berikan jeda antar-gulir yang bervariasi sesuai fungsi randomDelay-mu
       await new Promise((resolve) =>
         setTimeout(resolve, randomDelay(1500, 2500)),
       );

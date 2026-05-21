@@ -110,14 +110,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       let savedCount = 0;
 
       const uploadBatch = async (batch) => {
-        const promises = batch.map((urlString) => {
+        for (const urlString of batch) {
           const match = urlString.match(/product\/(\d+)\/(\d+)/);
           const productId = match ? `p_${match[1]}_${match[2]}` : null;
 
-          if (!productId) return Promise.resolve({ status: "invalid_url" });
+          if (!productId) continue;
 
           const requestData = {
-            documentId: productId, // 1. Gunakan ID Produk sebagai ID Dokumen asli
+            documentId: productId,
             data: {
               product_id: productId,
               url: urlString,
@@ -131,62 +131,66 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             },
           };
 
-          return fetch(
-            "https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "X-Appwrite-Project": "69e184c6001f005706fd",
-                "X-Appwrite-Key":
-                  "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
+          try {
+            // Tunggu hingga request ini SELESAI, baru lanjut ke item berikutnya
+            const res = await fetch(
+              "https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Appwrite-Project": "69e184c6001f005706fd",
+                  "X-Appwrite-Key":
+                    "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
+                },
+                body: JSON.stringify(requestData),
               },
-              body: JSON.stringify(requestData),
-            },
-          )
-            .then(async (res) => {
-              if (!res.ok) {
-                if (res.status === 409) {
-                  // 2. Jika Duplikat (409), lakukan teknik "Touch" via PATCH!
-                  console.log(
-                    `[Avalon Harvester] Menyentuh ulang (Re-index) duplikat: ${productId}`,
-                  );
-                  return fetch(
-                    `https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents/${productId}`,
-                    {
-                      method: "PATCH",
-                      headers: {
-                        "Content-Type": "application/json",
-                        "X-Appwrite-Project": "69e184c6001f005706fd",
-                        "X-Appwrite-Key":
-                          "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
-                      },
-                      body: JSON.stringify({
-                        data: {
-                          // Kita timpa batch_id dengan yang terbaru.
-                          // Ini otomatis memicu perubahan pada $updatedAt di Appwrite
-                          batch_id: batchId,
-                        },
-                      }),
-                    },
-                  ).then(() => ({ status: "reindexed" }));
-                }
-                const text = await res.text();
-                throw new Error(`HTTP ${res.status}: ${text}`);
-              }
-              return res.json();
-            })
-            .catch((e) => {
-              console.error(
-                "[Avalon Harvester] Error mengunggah:",
-                urlString,
-                e.message,
-              );
-            });
-        });
+            );
 
-        await Promise.all(promises);
-        savedCount += batch.length;
+            if (!res.ok) {
+              if (res.status === 409) {
+                console.log(
+                  `[Avalon Harvester] Re-index duplikat: ${productId}`,
+                );
+                await fetch(
+                  `https://sgp.cloud.appwrite.io/v1/databases/69e18566002088e8422a/collections/task_queue/documents/${productId}`,
+                  {
+                    method: "PATCH",
+                    headers: {
+                      "Content-Type": "application/json",
+                      "X-Appwrite-Project": "69e184c6001f005706fd",
+                      "X-Appwrite-Key":
+                        "standard_780d6e3c133b8cd1d7c20363f3d47eb1f97263ab7813774d16cc40e6a978b84be66e82212f6815eabbd8104da8299520444f8998dcb324597cd30694245ef1d7d280ec0ec3ea98003b9272333251ae1aaceaf2f4c014d61710506319c469c5591618b688727b933e524312cfbee42909a516316c9662e21d0ea46726d34cb7c7",
+                    },
+                    body: JSON.stringify({
+                      data: {
+                        batch_id: batchId,
+                      },
+                    }),
+                  },
+                );
+              } else {
+                const text = await res.text();
+                console.error(
+                  `[Avalon Harvester] HTTP Error ${res.status}: ${text}`,
+                );
+              }
+            }
+
+            savedCount++;
+
+            // JEDA MIKRO (ANTI-DDOS PROTECTION)
+            // Berikan nafas bagi server selama 100ms - 300ms sebelum menembak produk selanjutnya
+            const microDelay = 100 + Math.random() * 200;
+            await new Promise((resolve) => setTimeout(resolve, microDelay));
+          } catch (e) {
+            console.error(
+              "[Avalon Harvester] Gagal mengunggah:",
+              urlString,
+              e.message,
+            );
+          }
+        }
       };
 
       const processBatches = async () => {
