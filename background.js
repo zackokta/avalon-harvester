@@ -103,86 +103,95 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.storage.local.set({ isAutoSweep: false });
   } else if (message.action === "STORE_HARVESTED_LINKS") {
     const urls = message.urls;
-    const keyword = message.keyword || "unknown";
     const batchSize = 10;
     let savedCount = 0;
 
-    // Tarik Worker ID dan Batch ID dari storage sebelum menembak
-    chrome.storage.local.get(["worker_id", "batch_id"], (storageData) => {
-      const workerId = storageData.worker_id || "avalon-node-fallback";
-      const batchId = storageData.batch_id || "batch_unknown";
+    // 👇 KITA TAMBAHKAN "keyword" DI DALAM ARRAY STRORAGE GET AGAR DI-PULL LANGSUNG OLEH BACKGROUND
+    chrome.storage.local.get(
+      ["worker_id", "batch_id", "project_id", "category_group", "keyword"],
+      (storageData) => {
+        const workerId = storageData.worker_id || "avalon-node-fallback";
+        const batchId = storageData.batch_id || "batch_unknown";
+        const projectId = storageData.project_id || "PRJ-UNASSIGNED";
+        const categoryGroup = storageData.category_group || "General";
 
-      const uploadBatch = async (batch) => {
-        for (const urlString of batch) {
-          const match = urlString.match(/product\/(\d+)\/(\d+)/);
-          const productId = match ? `p_${match[1]}_${match[2]}` : null;
+        // 👇 JIKA MESSAGE.KEYWORD KOSONG, KITA AMBIL DARI MEMORI STORAGE INTERNAL YANG SUDAH PASTI VALID
+        const keyword = storageData.keyword || message.keyword || "unknown";
 
-          if (!productId) continue;
+        const uploadBatch = async (batch) => {
+          for (const urlString of batch) {
+            const match = urlString.match(/product\/(\d+)\/(\d+)/);
+            const productId = match ? `p_${match[1]}_${match[2]}` : null;
 
-          // Siapkan payload data yang strukturnya cocok 100% dengan kolom tabel PostgreSQL kita
-          const requestData = {
-            id: productId, // Primary Key
-            product_id: productId,
-            url: urlString,
-            keyword: keyword,
-            region: "id",
-            status: "pending",
-            priority: 0,
-            retry_count: 0,
-            batch_id: batchId,
-            worker_id: workerId,
-          };
+            if (!productId) continue;
 
-          try {
-            // Tembak langsung ke REST API Supabase via Fetch
-            const res = await fetch(SUPABASE_API_ENDPOINT, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                apikey: SUPABASE_ANON_KEY,
-                Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-                // PENTING: Header ini memerintahkan PostgreSQL untuk melakukan UPSERT jika ID duplikat ditemukan
-                Prefer: "resolution=merge-duplicates",
-              },
-              body: JSON.stringify(requestData),
-            });
+            // Siapkan payload data yang strukturnya cocok 100% dengan kolom baru PostgreSQL kita
+            const requestData = {
+              id: productId,
+              product_id: productId,
+              url: urlString,
+              keyword: keyword,
+              region: "id",
+              status: "pending",
+              priority: 0,
+              retry_count: 0,
+              batch_id: batchId,
+              worker_id: workerId,
+              project_id: projectId, // 👈 SUNTIKAN BARU UNTUK MULTI-CLIENT
+              category_group: categoryGroup, // 👈 SUNTIKAN BARU UNTUK FILTER KATEGORI
+            };
 
-            if (!res.ok) {
-              const text = await res.text();
+            try {
+              // Tembak langsung ke REST API Supabase via Fetch
+              const res = await fetch(SUPABASE_API_ENDPOINT, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  apikey: SUPABASE_ANON_KEY,
+                  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                  // PENTING: Header ini memerintahkan PostgreSQL untuk melakukan UPSERT jika ID duplikat ditemukan
+                  Prefer: "resolution=merge-duplicates",
+                },
+                body: JSON.stringify(requestData),
+              });
+
+              if (!res.ok) {
+                const text = await res.text();
+                console.error(
+                  `[Avalon Harvester] Supabase API Error ${res.status}: ${text}`,
+                );
+              } else {
+                savedCount++;
+              }
+
+              // JEDA MIKRO (ANTI-DDOS PROTECTION)
+              // Berikan nafas bagi server selama 100ms - 300ms sebelum menembak produk selanjutnya
+              const microDelay = 100 + Math.random() * 200;
+              await new Promise((resolve) => setTimeout(resolve, microDelay));
+            } catch (e) {
               console.error(
-                `[Avalon Harvester] Supabase API Error ${res.status}: ${text}`,
+                "[Avalon Harvester] Gagal mengunggah ke Supabase:",
+                urlString,
+                e.message,
               );
-            } else {
-              savedCount++;
             }
-
-            // JEDA MIKRO (ANTI-DDOS PROTECTION)
-            // Berikan nafas bagi server selama 100ms - 300ms sebelum menembak produk selanjutnya
-            const microDelay = 100 + Math.random() * 200;
-            await new Promise((resolve) => setTimeout(resolve, microDelay));
-          } catch (e) {
-            console.error(
-              "[Avalon Harvester] Gagal mengunggah ke Supabase:",
-              urlString,
-              e.message,
-            );
           }
-        }
-      };
+        };
 
-      const processBatches = async () => {
-        for (let i = 0; i < urls.length; i += batchSize) {
-          const batch = urls.slice(i, i + batchSize);
-          await uploadBatch(batch);
-        }
-        console.log(
-          `[Avalon Harvester] Misi Selesai. Sukses simpan ke Supabase: ${savedCount} item`,
-        );
-        sendResponse({ status: "success", total_saved: savedCount });
-      };
+        const processBatches = async () => {
+          for (let i = 0; i < urls.length; i += batchSize) {
+            const batch = urls.slice(i, i + batchSize);
+            await uploadBatch(batch);
+          }
+          console.log(
+            `[Avalon Harvester] Misi Selesai. Sukses simpan ke Supabase: ${savedCount} item`,
+          );
+          sendResponse({ status: "success", total_saved: savedCount });
+        };
 
-      processBatches();
-    });
+        processBatches();
+      },
+    );
 
     return true; // Menandakan bahwa sendResponse akan dipanggil secara asynchronous
   }

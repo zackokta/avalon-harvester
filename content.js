@@ -35,12 +35,16 @@ const updateStatus = (message) => {
   console.log('[Avalon Harvester]', message);
 };
 
-// Current keyword for harvesting
+// Ambil data keyword, project_id, dan category_group secara bersamaan
 let currentKeyword = '';
+let currentProjectId = 'DEFAULT_PROJ';
+let currentCategoryGroup = 'General';
 
-// Get initial keyword
-chrome.storage.local.get(['keyword'], (result) => {
+chrome.storage.local.get(['keyword', 'project_id', 'category_group'], (result) => {
   currentKeyword = result.keyword || '';
+  currentProjectId = result.project_id || 'PRJ-UNASSIGNED';
+  currentCategoryGroup = result.category_group || 'General';
+  console.log(`[Avalon Harvester] Active Project: ${currentProjectId} | Category: ${currentCategoryGroup}`);
 });
 
 // Listen for keyword changes
@@ -64,7 +68,13 @@ document.addEventListener('Avalon_Harvest_Links', (event) => {
   const urls = event.detail.urls;
   updateStatus(`Harvested ${urls.length} URLs from this page`);
   console.log('[Avalon Harvester] Sending harvested URLs to background:', urls.length, 'with keyword:', currentKeyword);
-  chrome.runtime.sendMessage({ action: 'STORE_HARVESTED_LINKS', urls, keyword: currentKeyword }, (response) => {
+  chrome.runtime.sendMessage({ 
+    action: 'STORE_HARVESTED_LINKS', 
+    urls, 
+    project_id: currentProjectId,
+    category_group: currentCategoryGroup,
+    search_query: currentKeyword
+  }, (response) => {
     if (chrome.runtime.lastError) {
       console.error('[Avalon Harvester] Error sending message to background:', chrome.runtime.lastError);
     } else {
